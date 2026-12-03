@@ -1,0 +1,23 @@
+{
+  "expo": {
+    "name": "Van Mitra",
+    "slug": "van-mitra-smartfarm",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "scheme": "vanmitra",
+    "userInterfaceStyle": "dark",
+    "newArchEnabled": true,
+    "platforms": [
+      "ios",
+      "android",
+      "web"
+    ],
+    "plugins": [
+      "expo-router",
+      "expo-asset"
+    ],
+    "experiments": {
+      "typedRoutes": true
+    }
+  }
+}
