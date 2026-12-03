@@ -1,0 +1,507 @@
+import { ALERTS_DATA } from "@/data/alerts";
+import { CAMERAS_DATA } from "@/data/cameras";
+import { isSupabaseConfigured, supabase } from "./supabase";
+import type {
+  AlertItem,
+  AlertStatus,
+  Animal,
+  Camera,
+  DashboardSummary,
+  FarmSettings,
+  Profile,
+  ReportSummary,
+  UserRole,
+  Zone,
+} from "./types";
+
+// ============================================================================
+// IN-MEMORY FALLBACK STORE (used when Supabase env vars are not yet configured)
+// ============================================================================
+const demoZones: Zone[] = [
+  { id: "z-a", code: "Zone A", name: "East Fence", status: "RED", preset_angle: 45, preset_tilt: 10, preset_zoom: 1, latitude: 23.4125, longitude: 85.4425, radius_meters: 250 },
+  { id: "z-b", code: "Zone B", name: "Crop Area", status: "CLEAR", preset_angle: 120, preset_tilt: 20, preset_zoom: 2, latitude: 23.4105, longitude: 85.441, radius_meters: 250 },
+  { id: "z-c", code: "Zone C", name: "West Fence", status: "CLEAR", preset_angle: 220, preset_tilt: 15, preset_zoom: 1, latitude: 23.4118, longitude: 85.4375, radius_meters: 250 },
+  { id: "z-d", code: "Zone D", name: "North Perimeter", status: "WARNING", preset_angle: 300, preset_tilt: 5, preset_zoom: 3, latitude: 23.4145, longitude: 85.4402, radius_meters: 250 },
+];
+
+let demoCameras: Camera[] = CAMERAS_DATA.map((c, idx) => ({
+  id: c.id,
+  camera_code: `CAM-0${idx + 1}`,
+  name: c.name,
+  zone_id: demoZones.find((z) => z.code === c.zone)?.id ?? null,
+  zone_name: c.zone,
+  location: c.location,
+  status: c.status as "Online" | "Offline",
+  is_streaming: c.status === "Online",
+  stream_url: null,
+  angle: demoZones[idx]?.preset_angle ?? 90,
+  tilt: demoZones[idx]?.preset_tilt ?? 0,
+  zoom: demoZones[idx]?.preset_zoom ?? 1,
+  mode: c.status === "Online" ? c.zone : "Manual",
+  last_animal: c.animal,
+  last_detection_at: new Date(Date.now() - (idx + 1) * 5 * 60_000).toISOString(),
+}));
+
+let demoAlerts: AlertItem[] = ALERTS_DATA.map((a, idx) => ({
+  id: a.id,
+  animal: a.animal,
+  icon: a.icon,
+  count: a.count,
+  severity: a.severity as "Critical" | "Warning",
+  zone_id: demoZones.find((z) => z.code === a.zone)?.id ?? null,
+  zone_name: a.zone,
+  location: a.location,
+  camera_id: demoCameras[idx % demoCameras.length]?.id ?? null,
+  source: "camera_ai",
+  status: idx < 3 ? "active" : "acknowledged",
+  notes: null,
+  detected_at: new Date(Date.now() - (idx + 1) * 6 * 60_000).toISOString(),
+  acknowledged_at: null,
+}));
+
+const demoAnimals: Animal[] = [
+  { id: "1", name: "Cow 1", species: "Cow", icon: "🐄", collar_id: "GPS-COW-01", gps_online: true, latitude: 23.4122, longitude: 85.4402, status: "safe", last_seen_at: new Date().toISOString() },
+  { id: "2", name: "Goat 2", species: "Goat", icon: "🐐", collar_id: "GPS-GOT-02", gps_online: true, latitude: 23.4156, longitude: 85.4425, status: "warning", last_seen_at: new Date().toISOString() },
+  { id: "3", name: "Buffalo 1", species: "Buffalo", icon: "🐃", collar_id: "GPS-BUF-01", gps_online: true, latitude: 23.4112, longitude: 85.4392, status: "safe", last_seen_at: new Date().toISOString() },
+  { id: "4", name: "Elephant 1", species: "Elephant", icon: "🐘", collar_id: "GPS-ELP-01", gps_online: true, latitude: 23.418, longitude: 85.4465, status: "outside", last_seen_at: new Date().toISOString() },
+];
+
+let demoSettings: FarmSettings = {
+  id: "default-settings",
+  farm_name: "Van Mitra Farm",
+  system_online: true,
+  geofence_center_lat: 23.412,
+  geofence_center_lng: 85.44,
+  geofence_radius_meters: 500,
+  warning_buffer_meters: 100,
+  push_alerts_enabled: true,
+  sms_alerts_enabled: false,
+  critical_siren_enabled: true,
+  auto_scan_interval_sec: 30,
+};
+
+let demoProfiles: Profile[] = [
+  { id: "u-1", email: "farmer@vanmitra.in", full_name: "Rajan Farmer", role: "admin", phone: "+91 98765 43210", is_active: true },
+  { id: "u-2", email: "guard1@vanmitra.in", full_name: "Suresh Guard", role: "guard", phone: "+91 98111 22334", is_active: true },
+  { id: "u-3", email: "field@vanmitra.in", full_name: "Meena Patel", role: "farmer", phone: "+91 98222 33445", is_active: true },
+];
+
+function recomputeDemoZones() {
+  for (const zone of demoZones) {
+    const active = demoAlerts.filter((a) => a.zone_name === zone.code && a.status === "active");
+    if (active.some((a) => a.severity === "Critical")) {
+      zone.status = "RED";
+    } else if (active.some((a) => a.severity === "Warning")) {
+      zone.status = "WARNING";
+    } else {
+      zone.status = "CLEAR";
+    }
+  }
+}
+
+async function useLiveSupabase(): Promise<boolean> {
+  if (!isSupabaseConfigured || !supabase) return false;
+  const { data } = await supabase.auth.getSession();
+  return Boolean(data.session);
+}
+
+// ============================================================================
+// AUTH SERVICE
+// ============================================================================
+export const authService = {
+  isConfigured: isSupabaseConfigured,
+
+  async signIn(email: string, password: string) {
+    if (!supabase) {
+      throw new Error("Supabase env vars are not configured. Use Demo Mode or add .env keys.");
+    }
+    const { data, error } = await supabase.auth.signInWithPassword({
+      email: email.trim(),
+      password,
+    });
+    if (error) throw error;
+    return data;
+  },
+
+  async signUp(email: string, password: string, fullName: string) {
+    if (!supabase) {
+      throw new Error("Supabase env vars are not configured.");
+    }
+    const { data, error } = await supabase.auth.signUp({
+      email: email.trim(),
+      password,
+      options: { data: { full_name: fullName.trim() || "Farmer", role: "farmer" } },
+    });
+    if (error) throw error;
+    return data;
+  },
+
+  async signOut() {
+    if (supabase) {
+      await supabase.auth.signOut();
+    }
+  },
+
+  async getCurrentProfile(): Promise<Profile | null> {
+    if (await useLiveSupabase()) {
+      const { data: authData } = await supabase!.auth.getUser();
+      if (!authData.user) return null;
+      const { data, error } = await supabase!
+        .from("profiles")
+        .select("*")
+        .eq("id", authData.user.id)
+        .maybeSingle();
+      if (error) throw error;
+      return data;
+    }
+    return demoProfiles[0];
+  },
+};
+
+// ============================================================================
+// DASHBOARD SERVICE
+// ============================================================================
+export const dashboardService = {
+  async getSummary(): Promise<DashboardSummary> {
+    if (await useLiveSupabase()) {
+      const [profile, settingsRes, zonesRes, camerasRes, alertsRes] = await Promise.all([
+        authService.getCurrentProfile(),
+        supabase!.from("farm_settings").select("*").limit(1).maybeSingle(),
+        supabase!.from("zones").select("*").order("code"),
+        supabase!.from("cameras").select("id, status"),
+        supabase!.from("alerts").select("*").order("detected_at", { ascending: false }).limit(20),
+      ]);
+
+      const zones = (zonesRes.data ?? []) as Zone[];
+      const alerts = (alertsRes.data ?? []) as AlertItem[];
+      const cameras = camerasRes.data ?? [];
+
+      return {
+        farmerName: profile?.full_name ?? "Rajan Farmer",
+        systemOnline: settingsRes.data?.system_online ?? true,
+        activeAlertsCount: alerts.filter((a) => a.status === "active").length,
+        warningZonesCount: zones.filter((z) => z.status === "WARNING" || z.status === "RED").length,
+        onlineCamerasCount: cameras.filter((c) => c.status === "Online").length,
+        zones,
+        recentDetections: alerts.slice(0, 3),
+      };
+    }
+
+    recomputeDemoZones();
+    return {
+      farmerName: demoProfiles[0].full_name,
+      systemOnline: demoSettings.system_online,
+      activeAlertsCount: demoAlerts.filter((a) => a.status === "active").length,
+      warningZonesCount: demoZones.filter((z) => z.status === "WARNING" || z.status === "RED").length,
+      onlineCamerasCount: demoCameras.filter((c) => c.status === "Online").length,
+      zones: [...demoZones],
+      recentDetections: demoAlerts.slice(0, 3),
+    };
+  },
+};
+
+// ============================================================================
+// ALERTS SERVICE
+// ============================================================================
+export const alertsService = {
+  async list(): Promise<AlertItem[]> {
+    if (await useLiveSupabase()) {
+      const { data, error } = await supabase!
+        .from("alerts")
+        .select("*")
+        .order("detected_at", { ascending: false });
+      if (error) throw error;
+      return (data ?? []) as AlertItem[];
+    }
+    return [...demoAlerts];
+  },
+
+  async updateStatus(id: string, status: AlertStatus): Promise<AlertItem> {
+    if (await useLiveSupabase()) {
+      const { data: userRes } = await supabase!.auth.getUser();
+      const { data, error } = await supabase!
+        .from("alerts")
+        .update({
+          status,
+          acknowledged_at: status === "active" ? null : new Date().toISOString(),
+          acknowledged_by: status === "active" ? null : userRes.user?.id ?? null,
+        })
+        .eq("id", id)
+        .select()
+        .single();
+      if (error) throw error;
+      return data as AlertItem;
+    }
+
+    demoAlerts = demoAlerts.map((a) =>
+      a.id === id
+        ? { ...a, status, acknowledged_at: status === "active" ? null : new Date().toISOString() }
+        : a,
+    );
+    recomputeDemoZones();
+    const updated = demoAlerts.find((a) => a.id === id);
+    if (!updated) throw new Error("Alert not found");
+    return updated;
+  },
+
+  subscribe(onChange: () => void): () => void {
+    const client = supabase;
+    if (!isSupabaseConfigured || !client) return () => {};
+    const channel = client
+      .channel("vanmitra-alerts")
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "alerts" },
+        () => onChange(),
+      )
+      .subscribe();
+    return () => {
+      client.removeChannel(channel);
+    };
+  },
+};
+
+// ============================================================================
+// CAMERAS & PTZ CONTROL SERVICE
+// ============================================================================
+export const camerasService = {
+  async list(): Promise<Camera[]> {
+    if (await useLiveSupabase()) {
+      const { data, error } = await supabase!
+        .from("cameras")
+        .select("*")
+        .order("camera_code");
+      if (error) throw error;
+      return (data ?? []) as Camera[];
+    }
+    return [...demoCameras];
+  },
+
+  async control(
+    cameraId: string,
+    payload: {
+      is_streaming?: boolean;
+      angle?: number;
+      tilt?: number;
+      zoom?: number;
+      mode?: string;
+      preset_zone?: string;
+    },
+  ): Promise<Camera> {
+    if (await useLiveSupabase()) {
+      const { data, error } = await supabase!.functions.invoke("camera-control", {
+        body: { camera_id: cameraId, ...payload },
+      });
+      if (!error && data?.camera) {
+        return data.camera as Camera;
+      }
+
+      // Fallback to direct table update if Edge Function isn't deployed yet
+      const patch: Record<string, unknown> = { ...payload };
+      delete patch.preset_zone;
+      if (payload.preset_zone) {
+        const zone = demoZones.find((z) => z.code === payload.preset_zone);
+        if (zone) {
+          patch.angle = zone.preset_angle;
+          patch.tilt = zone.preset_tilt;
+          patch.zoom = zone.preset_zoom;
+          patch.mode = zone.code;
+        }
+      }
+      const { data: updated, error: dbErr } = await supabase!
+        .from("cameras")
+        .update(patch)
+        .eq("id", cameraId)
+        .select()
+        .single();
+      if (dbErr) throw dbErr;
+      return updated as Camera;
+    }
+
+    demoCameras = demoCameras.map((cam) => {
+      if (cam.id !== cameraId) return cam;
+      let next = { ...cam };
+      if (typeof payload.is_streaming === "boolean") next.is_streaming = payload.is_streaming;
+      if (typeof payload.angle === "number") next.angle = Math.min(360, Math.max(0, payload.angle));
+      if (typeof payload.tilt === "number") next.tilt = Math.min(90, Math.max(-90, payload.tilt));
+      if (typeof payload.zoom === "number") next.zoom = Math.min(20, Math.max(1, payload.zoom));
+      if (payload.mode) next.mode = payload.mode;
+      if (payload.preset_zone) {
+        const zone = demoZones.find((z) => z.code === payload.preset_zone);
+        if (zone) {
+          next.angle = zone.preset_angle;
+          next.tilt = zone.preset_tilt;
+          next.zoom = zone.preset_zoom;
+          next.mode = zone.code;
+        }
+      }
+      return next;
+    });
+    const updated = demoCameras.find((c) => c.id === cameraId);
+    if (!updated) throw new Error("Camera not found");
+    return updated;
+  },
+};
+
+// ============================================================================
+// GEOFENCE & ANIMALS SERVICE
+// ============================================================================
+export const geofenceService = {
+  async listAnimals(): Promise<Animal[]> {
+    if (await useLiveSupabase()) {
+      const { data, error } = await supabase!
+        .from("animals")
+        .select("*")
+        .order("name");
+      if (error) throw error;
+      return (data ?? []) as Animal[];
+    }
+    return [...demoAnimals];
+  },
+
+  async listZones(): Promise<Zone[]> {
+    if (await useLiveSupabase()) {
+      const { data, error } = await supabase!
+        .from("zones")
+        .select("*")
+        .order("code");
+      if (error) throw error;
+      return (data ?? []) as Zone[];
+    }
+    recomputeDemoZones();
+    return [...demoZones];
+  },
+
+  subscribeAnimals(onChange: () => void): () => void {
+    const client = supabase;
+    if (!isSupabaseConfigured || !client) return () => {};
+    const channel = client
+      .channel("vanmitra-animals")
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "animals" },
+        () => onChange(),
+      )
+      .subscribe();
+    return () => {
+      client.removeChannel(channel);
+    };
+  },
+};
+
+// ============================================================================
+// REPORTS SERVICE
+// ============================================================================
+export const reportsService = {
+  async getSummary(): Promise<ReportSummary> {
+    const alerts = await alertsService.list();
+    const animalMap = new Map<string, { icon: string; count: number }>();
+    const zoneMap = new Map<string, number>();
+
+    for (const alert of alerts) {
+      const prevAnimal = animalMap.get(alert.animal) ?? { icon: alert.icon, count: 0 };
+      animalMap.set(alert.animal, { icon: alert.icon, count: prevAnimal.count + alert.count });
+      zoneMap.set(alert.zone_name, (zoneMap.get(alert.zone_name) ?? 0) + 1);
+    }
+
+    return {
+      totalAlerts: alerts.length,
+      criticalCount: alerts.filter((a) => a.severity === "Critical").length,
+      warningCount: alerts.filter((a) => a.severity === "Warning").length,
+      resolvedCount: alerts.filter((a) => a.status === "resolved").length,
+      byAnimal: Array.from(animalMap.entries())
+        .map(([animal, info]) => ({ animal, icon: info.icon, count: info.count }))
+        .sort((a, b) => b.count - a.count),
+      byZone: Array.from(zoneMap.entries())
+        .map(([zone, count]) => ({ zone, count }))
+        .sort((a, b) => a.zone.localeCompare(b.zone)),
+    };
+  },
+};
+
+// ============================================================================
+// SETTINGS SERVICE
+// ============================================================================
+export const settingsService = {
+  async get(): Promise<FarmSettings> {
+    if (await useLiveSupabase()) {
+      const { data, error } = await supabase!
+        .from("farm_settings")
+        .select("*")
+        .limit(1)
+        .single();
+      if (error) throw error;
+      return data as FarmSettings;
+    }
+    return { ...demoSettings };
+  },
+
+  async update(patch: Partial<Omit<FarmSettings, "id">>): Promise<FarmSettings> {
+    if (await useLiveSupabase()) {
+      const current = await this.get();
+      const { data, error } = await supabase!
+        .from("farm_settings")
+        .update(patch)
+        .eq("id", current.id)
+        .select()
+        .single();
+      if (error) throw error;
+      return data as FarmSettings;
+    }
+    demoSettings = { ...demoSettings, ...patch };
+    return { ...demoSettings };
+  },
+};
+
+// ============================================================================
+// USERS / TEAM SERVICE
+// ============================================================================
+export const usersService = {
+  async list(): Promise<Profile[]> {
+    if (await useLiveSupabase()) {
+      const { data, error } = await supabase!
+        .from("profiles")
+        .select("*")
+        .order("full_name");
+      if (error) throw error;
+      return (data ?? []) as Profile[];
+    }
+    return [...demoProfiles];
+  },
+
+  async updateRole(userId: string, role: UserRole): Promise<Profile> {
+    if (await useLiveSupabase()) {
+      const { data, error } = await supabase!
+        .from("profiles")
+        .update({ role })
+        .eq("id", userId)
+        .select()
+        .single();
+      if (error) throw error;
+      return data as Profile;
+    }
+    demoProfiles = demoProfiles.map((u) => (u.id === userId ? { ...u, role } : u));
+    const updated = demoProfiles.find((u) => u.id === userId);
+    if (!updated) throw new Error("User not found");
+    return updated;
+  },
+
+  async toggleActive(userId: string, isActive: boolean): Promise<Profile> {
+    if (await useLiveSupabase()) {
+      const { data, error } = await supabase!
+        .from("profiles")
+        .update({ is_active: isActive })
+        .eq("id", userId)
+        .select()
+        .single();
+      if (error) throw error;
+      return data as Profile;
+    }
+    demoProfiles = demoProfiles.map((u) =>
+      u.id === userId ? { ...u, is_active: isActive } : u,
+    );
+    const updated = demoProfiles.find((u) => u.id === userId);
+    if (!updated) throw new Error("User not found");
+    return updated;
+  },
+};

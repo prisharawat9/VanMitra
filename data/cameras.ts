@@ -1,0 +1,38 @@
+export const CAMERAS_DATA = [
+  {
+    id: "1",
+    name: "Camera 01",
+    zone: "Zone A",
+    location: "East Fence",
+    status: "Online",
+    animal: "Elephant",
+    lastDetection: "2 mins ago",
+  },
+  {
+    id: "2",
+    name: "Camera 02",
+    zone: "Zone B",
+    location: "Crop Area",
+    status: "Online",
+    animal: "Monkey",
+    lastDetection: "10 mins ago",
+  },
+  {
+    id: "3",
+    name: "Camera 03",
+    zone: "Zone C",
+    location: "West Fence",
+    status: "Offline",
+    animal: "None",
+    lastDetection: "1 hour ago",
+  },
+  {
+    id: "4",
+    name: "Camera 04",
+    zone: "Zone D",
+    location: "North Road",
+    status: "Online",
+    animal: "Boar",
+    lastDetection: "5 mins ago",
+  },
+];
