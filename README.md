@@ -1,4 +1,4 @@
-# Van Mitra (`DETECT • ALERT • PROTECT`)
+# Van Mitra 
 
 Smart farm wildlife intrusion detection and livestock geofencing application built with **Expo (React Native)** and **Supabase**.
 
