@@ -7,6 +7,7 @@ import type {
   Animal,
   Camera,
   DashboardSummary,
+  EmergencyLog,
   FarmSettings,
   Profile,
   ReportSummary,
@@ -503,5 +504,57 @@ export const usersService = {
     const updated = demoProfiles.find((u) => u.id === userId);
     if (!updated) throw new Error("User not found");
     return updated;
+  },
+};
+
+// ============================================================================
+// EMERGENCY AID LOGS SERVICE
+// ============================================================================
+let demoEmergencyLogs: EmergencyLog[] = [];
+
+export const emergencyService = {
+  async list(): Promise<EmergencyLog[]> {
+    if (await useLiveSupabase()) {
+      const { data, error } = await supabase!
+        .from("emergency_logs")
+        .select("*")
+        .order("created_at", { ascending: false })
+        .limit(10);
+      if (!error && data) return data as EmergencyLog[];
+    }
+    return [...demoEmergencyLogs];
+  },
+
+  async create(payload: {
+    injury_type: string;
+    severity: "Low" | "Moderate" | "Critical";
+    latitude: number | null;
+    longitude: number | null;
+    location_name: string | null;
+    nearest_hospital: string | null;
+  }): Promise<EmergencyLog> {
+    if (await useLiveSupabase()) {
+      const { data: userRes } = await supabase!.auth.getUser();
+      const { data, error } = await supabase!
+        .from("emergency_logs")
+        .insert({
+          ...payload,
+          user_id: userRes.user?.id ?? null,
+          status: "open",
+        })
+        .select()
+        .single();
+      if (!error && data) return data as EmergencyLog;
+    }
+
+    const log: EmergencyLog = {
+      id: `emg-${Date.now()}`,
+      user_id: null,
+      ...payload,
+      status: "open",
+      created_at: new Date().toISOString(),
+    };
+    demoEmergencyLogs = [log, ...demoEmergencyLogs];
+    return log;
   },
 };

@@ -15,6 +15,8 @@ Smart farm wildlife intrusion detection and livestock geofencing application bui
 - **Alerts:** Filterable intrusion alerts by severity, zone, or animal with Realtime updates and status lifecycle (`active` → `acknowledged` → `resolved`)
 - **Camera & PTZ Control:** Camera switcher, power/streaming toggle, pan/tilt/zoom controls, auto patrol, and zone presets
 - **GeoFence & Live Map:** Real-time collared animal tracking (`safe`, `warning`, `outside`) with configurable fence center, radius, and warning buffer
+- **Hospital Aid & Emergency Assistant:** GPS + OpenStreetMap Overpass API hospital discovery with Haversine distance, travel ETA, Google Maps navigation, injury/severity first-aid guides, and Supabase SOS logging
+- **Financial Aid:** Real-time nearby bank & ATM discovery via OpenStreetMap Overpass API with Haversine distance sorting and Google Maps directions
 - **Reports & Settings:** Intrusion analytics and notification/system preferences
 
 ## Setup
