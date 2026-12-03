@@ -163,6 +163,22 @@ export default function Dashboard() {
           <QuickButton title="Reports" onPress={() => router.push("/reports")} />
           <QuickButton title="Settings" onPress={() => router.push("/settings")} />
           <QuickButton title="Users" onPress={() => router.push("/users")} />
+          <QuickButton
+            title="Hospital Aid"
+            onPress={() => router.push("/hospital-aid")}
+          />
+          <QuickButton
+            title="Emergency"
+            onPress={() => router.push("/emergency")}
+          />
+          <QuickButton
+            title="Financial Aid"
+            onPress={() => router.push("/financial-aid")}
+          />
+          <QuickButton
+            title="GeoFence"
+            onPress={() => router.push("/geofence")}
+          />
         </View>
       </ScrollView>
 

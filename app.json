@@ -14,7 +14,13 @@
     ],
     "plugins": [
       "expo-router",
-      "expo-asset"
+      "expo-asset",
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Van Mitra uses your location to discover nearby hospitals, banks, and ATMs and center your farm geofence."
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true

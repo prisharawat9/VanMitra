@@ -112,3 +112,16 @@ export interface ReportSummary {
   byAnimal: { animal: string; icon: string; count: number }[];
   byZone: { zone: string; count: number }[];
 }
+
+export interface EmergencyLog {
+  id: string;
+  user_id: string | null;
+  injury_type: string;
+  severity: "Low" | "Moderate" | "Critical";
+  latitude: number | null;
+  longitude: number | null;
+  location_name: string | null;
+  nearest_hospital: string | null;
+  status: "open" | "dispatched" | "resolved";
+  created_at: string;
+}
