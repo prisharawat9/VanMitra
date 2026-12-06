@@ -48,23 +48,45 @@ function computeMarkerOffset(
 
 export default function MapScreen() {
   const [animals, setAnimals] = useState<Animal[]>([]);
+  const [selectedAnimalId, setSelectedAnimalId] = useState<string | null>(null);
   const [latestAlert, setLatestAlert] = useState<AlertItem | null>(null);
   const [centerLat, setCenterLat] = useState(23.412);
   const [centerLng, setCenterLng] = useState(85.44);
   const [radiusMeters, setRadiusMeters] = useState(500);
+  const [error, setError] = useState<string | null>(null);
 
   const loadData = useCallback(async () => {
-    const [animalList, alertList, settings] = await Promise.all([
-      geofenceService.listAnimals(),
-      alertsService.list(),
-      settingsService.get(),
-    ]);
-    setAnimals(animalList);
-    setLatestAlert(alertList[0] ?? null);
-    setCenterLat(settings.geofence_center_lat);
-    setCenterLng(settings.geofence_center_lng);
-    setRadiusMeters(settings.geofence_radius_meters);
+    try {
+      setError(null);
+      const [animalList, alertList, settings] = await Promise.all([
+        geofenceService.listAnimals(),
+        alertsService.list(),
+        settingsService.get(),
+      ]);
+      setAnimals(animalList);
+      setSelectedAnimalId((prev) => prev ?? animalList[0]?.id ?? null);
+      setLatestAlert(alertList[0] ?? null);
+      setCenterLat(settings.geofence_center_lat);
+      setCenterLng(settings.geofence_center_lng);
+      setRadiusMeters(settings.geofence_radius_meters);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Failed to load geofence data",
+      );
+    }
   }, []);
+
+  const handleSimulateToggle = async (animalId: string) => {
+    try {
+      setError(null);
+      await geofenceService.simulateAnimalBreachOrReturn(animalId);
+      await loadData();
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Failed to update animal GPS",
+      );
+    }
+  };
 
   useEffect(() => {
     loadData();
@@ -97,6 +119,12 @@ export default function MapScreen() {
           </TouchableOpacity>
         </View>
 
+        {error && (
+          <View style={styles.errorBanner}>
+            <Text style={styles.errorBannerText}>⚠️ {error}</Text>
+          </View>
+        )}
+
         <View style={styles.mapContainer}>
           <View style={styles.fenceCircle}>
             <Text style={styles.centerPoint}>📍</Text>
@@ -108,26 +136,51 @@ export default function MapScreen() {
                 centerLng,
                 radiusMeters,
               );
+              const isSelected = animal.id === selectedAnimalId;
               return (
-                <View
+                <TouchableOpacity
                   key={animal.id}
-                  style={[styles.animal, { top: pos.top, left: pos.left }]}
+                  style={[
+                    styles.animal,
+                    { top: pos.top, left: pos.left },
+                    isSelected && styles.animalSelected,
+                  ]}
+                  onPress={() => setSelectedAnimalId(animal.id)}
                 >
                   <Text style={styles.emoji}>{animal.icon}</Text>
-                </View>
+                </TouchableOpacity>
               );
             })}
           </View>
         </View>
 
         <View style={styles.legendCard}>
-          <Text style={styles.legendTitle}>Animal Status</Text>
-          {animals.map((animal) => (
-            <Text key={animal.id} style={styles.legendText}>
-              {STATUS_DOT[animal.status]} {animal.name} -{" "}
-              {STATUS_LABEL[animal.status]}
-            </Text>
-          ))}
+          <Text style={styles.legendTitle}>
+            Animal Status (Tap to test fence breach / return)
+          </Text>
+          {animals.map((animal) => {
+            const isSelected = animal.id === selectedAnimalId;
+            return (
+              <TouchableOpacity
+                key={animal.id}
+                style={[styles.legendRow, isSelected && styles.legendRowActive]}
+                onPress={() => handleSimulateToggle(animal.id)}
+              >
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.legendText}>
+                    {STATUS_DOT[animal.status]} {animal.name} -{" "}
+                    {STATUS_LABEL[animal.status]}
+                  </Text>
+                  <Text style={styles.coordsSub}>
+                    {animal.latitude.toFixed(4)}, {animal.longitude.toFixed(4)}
+                  </Text>
+                </View>
+                <Text style={styles.testActionText}>
+                  {animal.status === "outside" ? "Return Inside" : "Test Breach"}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
         </View>
 
         <View style={styles.statsCard}>
@@ -141,8 +194,11 @@ export default function MapScreen() {
         </View>
 
         {latestAlert && (
-          <View style={styles.alertCard}>
-            <Text style={styles.alertTitle}>🚨 Latest Alert</Text>
+          <TouchableOpacity
+            style={styles.alertCard}
+            onPress={() => router.push("/alerts")}
+          >
+            <Text style={styles.alertTitle}>🚨 Latest Alert (Tap to view)</Text>
             <Text style={styles.alertText}>
               {latestAlert.animal} ×{latestAlert.count} • {latestAlert.zone_name}{" "}
               ({latestAlert.location})
@@ -150,7 +206,7 @@ export default function MapScreen() {
             <Text style={styles.alertTime}>
               {formatTimeAgo(latestAlert.detected_at)}
             </Text>
-          </View>
+          </TouchableOpacity>
         )}
       </ScrollView>
 
@@ -176,6 +232,16 @@ const styles = StyleSheet.create({
     borderRadius: 14,
   },
   configBtnText: { color: "#84cc16", fontWeight: "700" },
+  errorBanner: {
+    backgroundColor: "#3a1414",
+    borderWidth: 1,
+    borderColor: "#cf4242",
+    marginHorizontal: 20,
+    marginBottom: 12,
+    borderRadius: 12,
+    padding: 12,
+  },
+  errorBannerText: { color: "#fca5a5", fontSize: 13, fontWeight: "600" },
   mapContainer: {
     alignItems: "center",
     justifyContent: "center",
@@ -193,7 +259,8 @@ const styles = StyleSheet.create({
     position: "relative",
   },
   centerPoint: { fontSize: 28 },
-  animal: { position: "absolute" },
+  animal: { position: "absolute", padding: 2, borderRadius: 16 },
+  animalSelected: { backgroundColor: "rgba(74,222,128,0.28)" },
   emoji: { fontSize: 28 },
   legendCard: {
     backgroundColor: "#111f16",
@@ -206,9 +273,21 @@ const styles = StyleSheet.create({
     color: "#84cc16",
     fontWeight: "700",
     marginBottom: 10,
-    fontSize: 16,
+    fontSize: 14,
   },
-  legendText: { color: "white", marginBottom: 6 },
+  legendRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingVertical: 8,
+    paddingHorizontal: 8,
+    borderRadius: 10,
+    marginBottom: 4,
+  },
+  legendRowActive: { backgroundColor: "#1a3324" },
+  legendText: { color: "white", fontWeight: "600" },
+  coordsSub: { color: "#6b7280", fontSize: 11, marginTop: 2 },
+  testActionText: { color: "#4ade80", fontSize: 12, fontWeight: "700" },
   statsCard: {
     backgroundColor: "#111f16",
     marginHorizontal: 20,

@@ -23,11 +23,15 @@ const ZONE_BOX_STYLES: Record<ZoneStatus, { box: object; text: object }> = {
 export default function Dashboard() {
   const [summary, setSummary] = useState<DashboardSummary | null>(null);
   const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   const loadDashboard = useCallback(async () => {
     try {
+      setError(null);
       const data = await dashboardService.getSummary();
       setSummary(data);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to load dashboard");
     } finally {
       setRefreshing(false);
     }
@@ -75,34 +79,49 @@ export default function Dashboard() {
           </Text>
         </View>
 
+        {error && (
+          <View style={styles.errorBanner}>
+            <Text style={styles.errorBannerText}>⚠️ {error}</Text>
+          </View>
+        )}
+
         {/* Stats */}
         <View style={styles.statsRow}>
-          <View style={[styles.statCard, styles.redCard]}>
+          <TouchableOpacity
+            style={[styles.statCard, styles.redCard]}
+            onPress={() => router.push("/alerts")}
+          >
             <Text style={styles.statIcon}>🚨</Text>
             <Text style={styles.statLabel}>Active</Text>
             <Text style={styles.statNumberRed}>
               {summary?.activeAlertsCount ?? 0}
             </Text>
             <Text style={styles.statSub}>Alerts</Text>
-          </View>
+          </TouchableOpacity>
 
-          <View style={[styles.statCard, styles.yellowCard]}>
+          <TouchableOpacity
+            style={[styles.statCard, styles.yellowCard]}
+            onPress={() => router.push("/map")}
+          >
             <Text style={styles.statIcon}>📈</Text>
             <Text style={styles.statLabel}>Warning</Text>
             <Text style={styles.statNumberYellow}>
               {summary?.warningZonesCount ?? 0}
             </Text>
             <Text style={styles.statSub}>Zones</Text>
-          </View>
+          </TouchableOpacity>
 
-          <View style={[styles.statCard, styles.greenCard]}>
+          <TouchableOpacity
+            style={[styles.statCard, styles.greenCard]}
+            onPress={() => router.push("/cameras")}
+          >
             <Text style={styles.statIcon}>📶</Text>
             <Text style={styles.statLabel}>Online</Text>
             <Text style={styles.statNumberGreen}>
               {summary?.onlineCamerasCount ?? 0}
             </Text>
             <Text style={styles.statSub}>Cameras</Text>
-          </View>
+          </TouchableOpacity>
         </View>
 
         {/* Zone Status */}
@@ -118,12 +137,16 @@ export default function Dashboard() {
             {(summary?.zones ?? []).map((zone) => {
               const zoneStyle = ZONE_BOX_STYLES[zone.status];
               return (
-                <View key={zone.id} style={[styles.zoneBox, zoneStyle.box]}>
+                <TouchableOpacity
+                  key={zone.id}
+                  style={[styles.zoneBox, zoneStyle.box]}
+                  onPress={() => router.push("/alerts")}
+                >
                   <Text style={styles.zoneText}>{zone.code}</Text>
                   <Text style={[styles.zoneStatusText, zoneStyle.text]}>
                     {zone.status}
                   </Text>
-                </View>
+                </TouchableOpacity>
               );
             })}
           </View>
@@ -197,13 +220,16 @@ function Detection({
   color: string;
 }) {
   return (
-    <View style={styles.detectRow}>
+    <TouchableOpacity
+      style={styles.detectRow}
+      onPress={() => router.push("/alerts")}
+    >
       <View>
         <Text style={styles.detectAnimal}>{animal}</Text>
         <Text style={styles.detectZone}>{zone}</Text>
       </View>
       <View style={[styles.statusDot, { backgroundColor: color }]} />
-    </View>
+    </TouchableOpacity>
   );
 }
 
@@ -256,6 +282,15 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: "600",
   },
+  errorBanner: {
+    backgroundColor: "#3a1414",
+    borderWidth: 1,
+    borderColor: "#cf4242",
+    borderRadius: 14,
+    padding: 12,
+    marginBottom: 16,
+  },
+  errorBannerText: { color: "#fca5a5", fontSize: 13, fontWeight: "600" },
   statsRow: {
     flexDirection: "row",
     justifyContent: "space-between",

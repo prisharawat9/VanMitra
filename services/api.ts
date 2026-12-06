@@ -1,5 +1,6 @@
 import { ALERTS_DATA } from "@/data/alerts";
 import { CAMERAS_DATA } from "@/data/cameras";
+import { haversineKm } from "./aid";
 import { isSupabaseConfigured, supabase } from "./supabase";
 import type {
   AlertItem,
@@ -227,6 +228,10 @@ export const dashboardService = {
         supabase!.from("alerts").select("*").order("detected_at", { ascending: false }).limit(20),
       ]);
 
+      const firstError =
+        settingsRes.error ?? zonesRes.error ?? camerasRes.error ?? alertsRes.error;
+      if (firstError) throw firstError;
+
       const zones = (zonesRes.data ?? []) as Zone[];
       const alerts = (alertsRes.data ?? []) as AlertItem[];
       const cameras = camerasRes.data ?? [];
@@ -299,6 +304,59 @@ export const alertsService = {
     return updated;
   },
 
+  async createTestAlert(input?: {
+    animal?: string;
+    icon?: string;
+    count?: number;
+    severity?: "Critical" | "Warning";
+    zone_name?: string;
+    location?: string;
+    source?: "camera_ai" | "geofence" | "manual";
+  }): Promise<AlertItem> {
+    const payload = {
+      animal: input?.animal ?? "Elephant",
+      icon: input?.icon ?? "🐘",
+      count: input?.count ?? 2,
+      severity: input?.severity ?? ("Critical" as const),
+      zone_name: input?.zone_name ?? "Zone A",
+      location: input?.location ?? "East Fence",
+      source: input?.source ?? ("manual" as const),
+      status: "active" as const,
+    };
+
+    if (await useLiveSupabase()) {
+      const { data: zoneRow } = await supabase!
+        .from("zones")
+        .select("id")
+        .eq("code", payload.zone_name)
+        .maybeSingle();
+
+      const { data, error } = await supabase!
+        .from("alerts")
+        .insert({
+          ...payload,
+          zone_id: zoneRow?.id ?? null,
+        })
+        .select()
+        .single();
+      if (error) throw error;
+      return data as AlertItem;
+    }
+
+    const created: AlertItem = {
+      id: `alert-${Date.now()}`,
+      ...payload,
+      zone_id: demoZones.find((z) => z.code === payload.zone_name)?.id ?? null,
+      camera_id: null,
+      notes: null,
+      detected_at: new Date().toISOString(),
+      acknowledged_at: null,
+    };
+    demoAlerts = [created, ...demoAlerts];
+    recomputeDemoZones();
+    return created;
+  },
+
   subscribe(onChange: () => void): () => void {
     const client = supabase;
     if (!isSupabaseConfigured || !client) return () => {};
@@ -355,7 +413,12 @@ export const camerasService = {
       const patch: Record<string, unknown> = { ...payload };
       delete patch.preset_zone;
       if (payload.preset_zone) {
-        const zone = demoZones.find((z) => z.code === payload.preset_zone);
+        const { data: zoneRow } = await supabase!
+          .from("zones")
+          .select("code, preset_angle, preset_tilt, preset_zoom")
+          .eq("code", payload.preset_zone)
+          .maybeSingle();
+        const zone = zoneRow ?? demoZones.find((z) => z.code === payload.preset_zone);
         if (zone) {
           patch.angle = zone.preset_angle;
           patch.tilt = zone.preset_tilt;
@@ -427,6 +490,113 @@ export const geofenceService = {
     return [...demoZones];
   },
 
+  async recomputeStatuses(settingsInput?: FarmSettings): Promise<Animal[]> {
+    const settings = settingsInput ?? (await settingsService.get());
+    const animals = await this.listAnimals();
+    const radius = settings.geofence_radius_meters;
+    const buffer = settings.warning_buffer_meters;
+
+    const classify = (lat: number, lng: number): Animal["status"] => {
+      const distMeters =
+        haversineKm(
+          settings.geofence_center_lat,
+          settings.geofence_center_lng,
+          lat,
+          lng,
+        ) * 1000;
+      if (distMeters > radius) return "outside";
+      if (distMeters >= Math.max(0, radius - buffer)) return "warning";
+      return "safe";
+    };
+
+    if (await useLiveSupabase()) {
+      const updated = await Promise.all(
+        animals.map(async (animal) => {
+          const nextStatus = classify(animal.latitude, animal.longitude);
+          if (nextStatus === animal.status) return animal;
+          const { data, error } = await supabase!
+            .from("animals")
+            .update({ status: nextStatus })
+            .eq("id", animal.id)
+            .select()
+            .single();
+          if (error) throw error;
+          return data as Animal;
+        }),
+      );
+      return updated;
+    }
+
+    for (const animal of demoAnimals) {
+      animal.status = classify(animal.latitude, animal.longitude);
+    }
+    return [...demoAnimals];
+  },
+
+  async simulateAnimalBreachOrReturn(animalId: string): Promise<Animal> {
+    const animals = await this.listAnimals();
+    const target = animals.find((a) => a.id === animalId);
+    if (!target) throw new Error("Animal not found");
+
+    const settings = await settingsService.get();
+    const movingOutside = target.status !== "outside";
+    // Offset ~0.008 deg (~850m) outside or right back near center
+    const nextLat = movingOutside
+      ? settings.geofence_center_lat + 0.0065
+      : settings.geofence_center_lat + 0.0004;
+    const nextLng = movingOutside
+      ? settings.geofence_center_lng + 0.0065
+      : settings.geofence_center_lng + 0.0004;
+    const nextStatus: Animal["status"] = movingOutside ? "outside" : "safe";
+    const nowIso = new Date().toISOString();
+
+    if (await useLiveSupabase()) {
+      const { data, error } = await supabase!
+        .from("animals")
+        .update({
+          latitude: nextLat,
+          longitude: nextLng,
+          status: nextStatus,
+          gps_online: true,
+          last_seen_at: nowIso,
+        })
+        .eq("id", target.id)
+        .select()
+        .single();
+      if (error) throw error;
+
+      if (movingOutside) {
+        await alertsService.createTestAlert({
+          animal: target.species || target.name,
+          icon: target.icon || "🐾",
+          count: 1,
+          severity: "Critical",
+          zone_name: "Zone A",
+          location: `${target.name} crossed GeoFence`,
+          source: "geofence",
+        });
+      }
+      return data as Animal;
+    }
+
+    target.latitude = nextLat;
+    target.longitude = nextLng;
+    target.status = nextStatus;
+    target.last_seen_at = nowIso;
+    if (movingOutside) {
+      await alertsService.createTestAlert({
+        animal: target.species || target.name,
+        icon: target.icon || "🐾",
+        count: 1,
+        severity: "Critical",
+        zone_name: "Zone A",
+        location: `${target.name} crossed GeoFence`,
+        source: "geofence",
+      });
+    }
+    return { ...target };
+  },
+
   subscribeAnimals(onChange: () => void): () => void {
     const client = supabase;
     if (!isSupabaseConfigured || !client) return () => {};
@@ -484,26 +654,52 @@ export const settingsService = {
         .from("farm_settings")
         .select("*")
         .limit(1)
-        .single();
+        .maybeSingle();
       if (error) throw error;
-      return data as FarmSettings;
+      if (data) return data as FarmSettings;
+      return { ...demoSettings };
     }
     return { ...demoSettings };
   },
 
   async update(patch: Partial<Omit<FarmSettings, "id">>): Promise<FarmSettings> {
     if (await useLiveSupabase()) {
-      const current = await this.get();
+      const { data: existing, error: fetchErr } = await supabase!
+        .from("farm_settings")
+        .select("*")
+        .limit(1)
+        .maybeSingle();
+      if (fetchErr) throw fetchErr;
+      if (!existing) {
+        throw new Error("No farm_settings row found in database. Run supabase/seed.sql first.");
+      }
       const { data, error } = await supabase!
         .from("farm_settings")
         .update(patch)
-        .eq("id", current.id)
+        .eq("id", existing.id)
         .select()
         .single();
       if (error) throw error;
-      return data as FarmSettings;
+      const updated = data as FarmSettings;
+      if (
+        patch.geofence_center_lat !== undefined ||
+        patch.geofence_center_lng !== undefined ||
+        patch.geofence_radius_meters !== undefined ||
+        patch.warning_buffer_meters !== undefined
+      ) {
+        await geofenceService.recomputeStatuses(updated).catch(() => null);
+      }
+      return updated;
     }
     demoSettings = { ...demoSettings, ...patch };
+    if (
+      patch.geofence_center_lat !== undefined ||
+      patch.geofence_center_lng !== undefined ||
+      patch.geofence_radius_meters !== undefined ||
+      patch.warning_buffer_meters !== undefined
+    ) {
+      await geofenceService.recomputeStatuses(demoSettings);
+    }
     return { ...demoSettings };
   },
 };

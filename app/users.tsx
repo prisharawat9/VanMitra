@@ -17,10 +17,16 @@ const ROLES: UserRole[] = ["admin", "farmer", "guard", "viewer"];
 
 export default function UsersScreen() {
   const [users, setUsers] = useState<Profile[]>([]);
+  const [error, setError] = useState<string | null>(null);
 
   const loadUsers = useCallback(async () => {
-    const list = await usersService.list();
-    setUsers(list);
+    try {
+      setError(null);
+      const list = await usersService.list();
+      setUsers(list);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to load users");
+    }
   }, []);
 
   useEffect(() => {
@@ -28,14 +34,24 @@ export default function UsersScreen() {
   }, [loadUsers]);
 
   const cycleRole = async (user: Profile) => {
-    const nextRole = ROLES[(ROLES.indexOf(user.role) + 1) % ROLES.length];
-    const updated = await usersService.updateRole(user.id, nextRole);
-    setUsers((prev) => prev.map((u) => (u.id === updated.id ? updated : u)));
+    setError(null);
+    try {
+      const nextRole = ROLES[(ROLES.indexOf(user.role) + 1) % ROLES.length];
+      const updated = await usersService.updateRole(user.id, nextRole);
+      setUsers((prev) => prev.map((u) => (u.id === updated.id ? updated : u)));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to update role");
+    }
   };
 
   const toggleActive = async (user: Profile) => {
-    const updated = await usersService.toggleActive(user.id, !user.is_active);
-    setUsers((prev) => prev.map((u) => (u.id === updated.id ? updated : u)));
+    setError(null);
+    try {
+      const updated = await usersService.toggleActive(user.id, !user.is_active);
+      setUsers((prev) => prev.map((u) => (u.id === updated.id ? updated : u)));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to update user access");
+    }
   };
 
   return (
@@ -49,6 +65,7 @@ export default function UsersScreen() {
         <Text style={styles.subtitle}>
           Tap role badge to cycle role or status badge to toggle access.
         </Text>
+        {error && <Text style={styles.errorText}>⚠️ {error}</Text>}
 
         {users.map((user) => (
           <View key={user.id} style={styles.card}>
@@ -93,6 +110,7 @@ const styles = StyleSheet.create({
   back: { color: "#84cc16", fontSize: 16, marginBottom: 14 },
   title: { color: "white", fontSize: 30, fontWeight: "800" },
   subtitle: { color: "#9ca3af", fontSize: 13, marginTop: 6, marginBottom: 20 },
+  errorText: { color: "#fca5a5", marginBottom: 14, fontWeight: "600" },
   card: {
     backgroundColor: "#111f16",
     borderRadius: 18,
