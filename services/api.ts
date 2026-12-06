@@ -112,6 +112,45 @@ async function useLiveSupabase(): Promise<boolean> {
 export const authService = {
   isConfigured: isSupabaseConfigured,
 
+  async ensureProfile(fallbackName?: string): Promise<Profile | null> {
+    if (!supabase) return null;
+    const { data: authData } = await supabase.auth.getUser();
+    const user = authData.user;
+    if (!user) return null;
+
+    const { data: existing } = await supabase
+      .from("profiles")
+      .select("*")
+      .eq("id", user.id)
+      .maybeSingle();
+    if (existing) return existing as Profile;
+
+    const fullName =
+      fallbackName?.trim() ||
+      (typeof user.user_metadata?.full_name === "string"
+        ? user.user_metadata.full_name
+        : "") ||
+      (user.email ? user.email.split("@")[0] : "Farmer");
+
+    const { data: inserted, error } = await supabase
+      .from("profiles")
+      .upsert(
+        {
+          id: user.id,
+          email: user.email ?? "",
+          full_name: fullName,
+          role: "farmer",
+          is_active: true,
+        },
+        { onConflict: "id" },
+      )
+      .select()
+      .maybeSingle();
+
+    if (error) return null;
+    return (inserted as Profile) ?? null;
+  },
+
   async signIn(email: string, password: string) {
     if (!supabase) {
       throw new Error("Supabase env vars are not configured. Use Demo Mode or add .env keys.");
@@ -121,6 +160,7 @@ export const authService = {
       password,
     });
     if (error) throw error;
+    await this.ensureProfile().catch(() => null);
     return data;
   },
 
@@ -134,7 +174,21 @@ export const authService = {
       options: { data: { full_name: fullName.trim() || "Farmer", role: "farmer" } },
     });
     if (error) throw error;
+    if (data.session) {
+      await this.ensureProfile(fullName).catch(() => null);
+    }
     return data;
+  },
+
+  async resendConfirmation(email: string) {
+    if (!supabase) {
+      throw new Error("Supabase env vars are not configured.");
+    }
+    const { error } = await supabase.auth.resend({
+      type: "signup",
+      email: email.trim(),
+    });
+    if (error) throw error;
   },
 
   async signOut() {

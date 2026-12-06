@@ -18,9 +18,14 @@ export default function LoginScreen() {
   const [isSignUp, setIsSignUp] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [infoMsg, setInfoMsg] = useState<string | null>(null);
+  const [needsConfirmation, setNeedsConfirmation] = useState(false);
 
   const handleAuth = async () => {
     setError(null);
+    setInfoMsg(null);
+    setNeedsConfirmation(false);
+
     if (!authService.isConfigured) {
       router.replace("/dashboard");
       return;
@@ -31,18 +36,51 @@ export default function LoginScreen() {
       return;
     }
 
+    if (isSignUp && password.length < 6) {
+      setError("Password must be at least 6 characters.");
+      return;
+    }
+
     setLoading(true);
     try {
       if (isSignUp) {
-        await authService.signUp(email, password, fullName);
+        const res = await authService.signUp(email, password, fullName);
+        if (!res.session) {
+          setNeedsConfirmation(true);
+          setIsSignUp(false);
+          setInfoMsg(
+            "Account created! Supabase requires email confirmation before logging in—check your inbox (or disable 'Confirm email' in Supabase Auth → Providers → Email).",
+          );
+          return;
+        }
       } else {
         await authService.signIn(email, password);
       }
       router.replace("/dashboard");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Authentication failed");
+      const msg = err instanceof Error ? err.message : "Authentication failed";
+      if (msg.toLowerCase().includes("email not confirmed")) {
+        setNeedsConfirmation(true);
+        setError(
+          "Email not confirmed yet. Check your inbox or disable 'Confirm email' in Supabase Auth settings.",
+        );
+      } else {
+        setError(msg);
+      }
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleResend = async () => {
+    if (!email.trim()) return;
+    setError(null);
+    setInfoMsg(null);
+    try {
+      await authService.resendConfirmation(email);
+      setInfoMsg("Confirmation email resent. Check your inbox and spam folder.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not resend email");
     }
   };
 
@@ -106,6 +144,12 @@ export default function LoginScreen() {
         />
 
         {error && <Text style={styles.errorText}>{error}</Text>}
+        {infoMsg && <Text style={styles.infoText}>{infoMsg}</Text>}
+        {needsConfirmation && (
+          <TouchableOpacity style={styles.resendBtn} onPress={handleResend}>
+            <Text style={styles.resendText}>Resend Confirmation Email</Text>
+          </TouchableOpacity>
+        )}
 
         <TouchableOpacity
           style={[styles.button, loading && { opacity: 0.7 }]}
@@ -219,6 +263,22 @@ const styles = StyleSheet.create({
     marginTop: 12,
     fontSize: 13,
     fontWeight: "600",
+  },
+  infoText: {
+    color: "#4ade80",
+    marginTop: 12,
+    fontSize: 13,
+    fontWeight: "600",
+  },
+  resendBtn: {
+    marginTop: 10,
+    alignItems: "flex-start",
+  },
+  resendText: {
+    color: "#84cc16",
+    fontSize: 13,
+    fontWeight: "700",
+    textDecorationLine: "underline",
   },
   button: {
     backgroundColor: "#4ade80",
