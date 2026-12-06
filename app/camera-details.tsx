@@ -52,6 +52,13 @@ export default function CameraDetails() {
 
         <Text style={styles.value}>{params.lastDetection}</Text>
       </View>
+
+      <TouchableOpacity
+        style={styles.controlBtn}
+        onPress={() => router.push("/cameras")}
+      >
+        <Text style={styles.controlBtnText}>Open PTZ Controls ›</Text>
+      </TouchableOpacity>
     </SafeAreaView>
   );
 }
@@ -106,5 +113,19 @@ const styles = StyleSheet.create({
     color: "white",
     fontSize: 18,
     fontWeight: "700",
+  },
+
+  controlBtn: {
+    backgroundColor: "#4ade80",
+    borderRadius: 14,
+    padding: 15,
+    marginTop: 18,
+    alignItems: "center",
+  },
+
+  controlBtnText: {
+    color: "#021a0b",
+    fontSize: 16,
+    fontWeight: "800",
   },
 });

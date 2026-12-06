@@ -22,11 +22,15 @@ export default function Alerts() {
   const [selectedFilter, setSelectedFilter] = useState("All");
   const [showFilters, setShowFilters] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   const loadAlerts = useCallback(async () => {
     try {
+      setError(null);
       const data = await alertsService.list();
       setAlerts(data);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to load alerts");
     } finally {
       setRefreshing(false);
     }
@@ -50,6 +54,7 @@ export default function Alerts() {
   });
 
   const cycleAlertStatus = async (item: AlertItem) => {
+    setError(null);
     const nextStatus: AlertStatus =
       item.status === "active"
         ? "acknowledged"
@@ -57,21 +62,53 @@ export default function Alerts() {
           ? "resolved"
           : "active";
 
-    const updated = await alertsService.updateStatus(item.id, nextStatus);
-    setAlerts((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
+    try {
+      const updated = await alertsService.updateStatus(item.id, nextStatus);
+      setAlerts((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Failed to update alert status",
+      );
+    }
+  };
+
+  const handleCreateTestAlert = async () => {
+    setError(null);
+    try {
+      const created = await alertsService.createTestAlert();
+      setAlerts((prev) => [created, ...prev]);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Failed to create test alert",
+      );
+    }
   };
 
   return (
     <SafeAreaView style={styles.container}>
       <View style={styles.header}>
         <Text style={styles.title}>Alerts</Text>
-        <TouchableOpacity
-          style={styles.filterBtn}
-          onPress={() => setShowFilters(!showFilters)}
-        >
-          <Text style={styles.filterText}>Filter ▼</Text>
-        </TouchableOpacity>
+        <View style={styles.headerActions}>
+          <TouchableOpacity
+            style={styles.testAlertBtn}
+            onPress={handleCreateTestAlert}
+          >
+            <Text style={styles.testAlertText}>+ Test</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={styles.filterBtn}
+            onPress={() => setShowFilters(!showFilters)}
+          >
+            <Text style={styles.filterText}>Filter ▼</Text>
+          </TouchableOpacity>
+        </View>
       </View>
+
+      {error && (
+        <View style={styles.errorBanner}>
+          <Text style={styles.errorBannerText}>⚠️ {error}</Text>
+        </View>
+      )}
 
       {showFilters && (
         <View style={styles.dropdown}>
@@ -129,6 +166,13 @@ export default function Alerts() {
           paddingHorizontal: 20,
           paddingBottom: 120,
         }}
+        ListEmptyComponent={
+          <View style={styles.emptyCard}>
+            <Text style={styles.emptyText}>
+              No alerts match "{selectedFilter}". Tap "+ Test" to simulate an alert.
+            </Text>
+          </View>
+        }
         renderItem={({ item }) => {
           const cardStyle =
             item.severity === "Critical"
@@ -222,6 +266,14 @@ const styles = StyleSheet.create({
     marginBottom: 10,
   },
   title: { color: "white", fontSize: 34, fontWeight: "800" },
+  headerActions: { flexDirection: "row", gap: 8, alignItems: "center" },
+  testAlertBtn: {
+    backgroundColor: "#1b3324",
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 30,
+  },
+  testAlertText: { color: "#4ade80", fontWeight: "700" },
   filterBtn: {
     backgroundColor: "#111f16",
     paddingHorizontal: 16,
@@ -229,6 +281,23 @@ const styles = StyleSheet.create({
     borderRadius: 30,
   },
   filterText: { color: "#84cc16", fontWeight: "700" },
+  errorBanner: {
+    backgroundColor: "#3a1414",
+    borderWidth: 1,
+    borderColor: "#cf4242",
+    marginHorizontal: 20,
+    marginBottom: 12,
+    borderRadius: 12,
+    padding: 12,
+  },
+  errorBannerText: { color: "#fca5a5", fontSize: 13, fontWeight: "600" },
+  emptyCard: {
+    backgroundColor: "#111f16",
+    borderRadius: 16,
+    padding: 20,
+    alignItems: "center",
+  },
+  emptyText: { color: "#9ca3af", textAlign: "center" },
   dropdown: {
     backgroundColor: "#111f16",
     marginHorizontal: 20,

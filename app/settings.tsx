@@ -18,16 +18,27 @@ import type { FarmSettings } from "@/services/types";
 export default function SettingsScreen() {
   const [settings, setSettings] = useState<FarmSettings | null>(null);
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    settingsService.get().then(setSettings);
+    settingsService
+      .get()
+      .then(setSettings)
+      .catch((err) =>
+        setError(err instanceof Error ? err.message : "Failed to load settings"),
+      );
   }, []);
 
   const updateField = async (patch: Partial<Omit<FarmSettings, "id">>) => {
     setSavedMsg(null);
-    const updated = await settingsService.update(patch);
-    setSettings(updated);
-    setSavedMsg("Settings saved.");
+    setError(null);
+    try {
+      const updated = await settingsService.update(patch);
+      setSettings(updated);
+      setSavedMsg("Settings saved.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to save settings");
+    }
   };
 
   const handleLogout = async () => {
@@ -108,6 +119,7 @@ export default function SettingsScreen() {
           </>
         )}
 
+        {error && <Text style={styles.errorText}>⚠️ {error}</Text>}
         {savedMsg && <Text style={styles.savedText}>{savedMsg}</Text>}
 
         <TouchableOpacity style={styles.logoutBtn} onPress={handleLogout}>
@@ -192,6 +204,12 @@ const styles = StyleSheet.create({
   },
   linkText: { color: "white", fontSize: 15, fontWeight: "600" },
   chevron: { color: "#84cc16", fontSize: 22 },
+  errorText: {
+    color: "#fca5a5",
+    textAlign: "center",
+    marginBottom: 12,
+    fontWeight: "600",
+  },
   savedText: {
     color: "#4ade80",
     textAlign: "center",

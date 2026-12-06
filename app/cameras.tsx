@@ -17,11 +17,17 @@ import type { Camera } from "@/services/types";
 export default function Cameras() {
   const [cameras, setCameras] = useState<Camera[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
   const loadCameras = useCallback(async () => {
-    const list = await camerasService.list();
-    setCameras(list);
-    setSelectedId((prev) => prev ?? list[0]?.id ?? null);
+    try {
+      setError(null);
+      const list = await camerasService.list();
+      setCameras(list);
+      setSelectedId((prev) => prev ?? list[0]?.id ?? null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to load cameras");
+    }
   }, []);
 
   useEffect(() => {
@@ -39,9 +45,19 @@ export default function Cameras() {
     mode?: string;
     preset_zone?: string;
   }) => {
-    if (!activeCamera) return;
-    const updated = await camerasService.control(activeCamera.id, payload);
-    setCameras((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
+    if (!activeCamera) {
+      setError("No camera available to control.");
+      return;
+    }
+    setError(null);
+    try {
+      const updated = await camerasService.control(activeCamera.id, payload);
+      setCameras((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Camera command failed",
+      );
+    }
   };
 
   return (
@@ -72,6 +88,12 @@ export default function Cameras() {
         </View>
 
         {/* Camera Selector */}
+        {error && (
+          <View style={styles.errorBanner}>
+            <Text style={styles.errorBannerText}>⚠️ {error}</Text>
+          </View>
+        )}
+
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
@@ -300,6 +322,16 @@ const styles = StyleSheet.create({
     borderRadius: 14,
   },
   detailsBtnText: { color: "#84cc16", fontWeight: "700" },
+  errorBanner: {
+    backgroundColor: "#3a1414",
+    borderWidth: 1,
+    borderColor: "#cf4242",
+    marginHorizontal: 20,
+    marginBottom: 12,
+    borderRadius: 12,
+    padding: 12,
+  },
+  errorBannerText: { color: "#fca5a5", fontSize: 13, fontWeight: "600" },
   cameraSelectorRow: {
     paddingHorizontal: 20,
     gap: 10,

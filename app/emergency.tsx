@@ -34,27 +34,44 @@ export default function EmergencyAssistantScreen() {
     FIRST_AID_GUIDES[0].defaultSeverity,
   );
   const [sosLogged, setSosLogged] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
   const activeGuide =
     FIRST_AID_GUIDES.find((g) => g.id === selectedGuideId) ??
     FIRST_AID_GUIDES[0];
   const steps = activeGuide.stepsBySeverity[severity];
 
-  const handleLogSOS = async () => {
-    const lat = params.lat ? Number(params.lat) : null;
-    const lng = params.lng ? Number(params.lng) : null;
+  const handleDial = async (num: string) => {
+    setError(null);
+    const opened = await dialEmergencyNumber(num);
+    if (!opened) {
+      setError(`Calling tel:${num} is not supported on this browser—dial ${num} on your phone.`);
+    }
+  };
 
-    await emergencyService.create({
-      injury_type: activeGuide.label,
-      severity,
-      latitude: Number.isFinite(lat) ? lat : null,
-      longitude: Number.isFinite(lng) ? lng : null,
-      location_name: params.locationName || null,
-      nearest_hospital: params.nearestHospital || null,
-    });
-    setSosLogged(
-      `SOS logged for ${activeGuide.label} (${severity}). Team alerted.`,
-    );
+  const handleLogSOS = async () => {
+    setError(null);
+    setSosLogged(null);
+    try {
+      const lat = params.lat ? Number(params.lat) : null;
+      const lng = params.lng ? Number(params.lng) : null;
+
+      await emergencyService.create({
+        injury_type: activeGuide.label,
+        severity,
+        latitude: Number.isFinite(lat) ? lat : null,
+        longitude: Number.isFinite(lng) ? lng : null,
+        location_name: params.locationName || null,
+        nearest_hospital: params.nearestHospital || null,
+      });
+      setSosLogged(
+        `SOS logged for ${activeGuide.label} (${severity}). Team alerted.`,
+      );
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Failed to log emergency SOS",
+      );
+    }
   };
 
   return (
@@ -73,17 +90,18 @@ export default function EmergencyAssistantScreen() {
         <View style={styles.callRow}>
           <TouchableOpacity
             style={styles.callBtn}
-            onPress={() => dialEmergencyNumber("108")}
+            onPress={() => handleDial("108")}
           >
             <Text style={styles.callBtnText}>🚑 Ambulance (108)</Text>
           </TouchableOpacity>
           <TouchableOpacity
             style={styles.callBtn}
-            onPress={() => dialEmergencyNumber("112")}
+            onPress={() => handleDial("112")}
           >
             <Text style={styles.callBtnText}>📞 National SOS (112)</Text>
           </TouchableOpacity>
         </View>
+        {error && <Text style={styles.errorText}>⚠️ {error}</Text>}
 
         {/* Injury Selector */}
         <Text style={styles.sectionLabel}>1. SELECT INJURY TYPE</Text>
@@ -265,6 +283,12 @@ const styles = StyleSheet.create({
     textAlign: "center",
     marginBottom: 10,
     fontWeight: "600",
+  },
+  errorText: {
+    color: "#fca5a5",
+    marginBottom: 12,
+    fontWeight: "600",
+    fontSize: 13,
   },
   hospitalLinkBtn: {
     backgroundColor: "#1b3324",

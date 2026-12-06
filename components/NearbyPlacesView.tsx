@@ -20,12 +20,12 @@ import {
 } from "@/services/aid";
 import { settingsService } from "@/services/api";
 
-type RadiusOption = 5 | 10 | 25;
+type RadiusOption = 5 | 10 | 50;
 
 const RADIUS_OPTIONS: { label: string; value: RadiusOption }[] = [
   { label: "5 km", value: 5 },
   { label: "10 km", value: 10 },
-  { label: "No Filter", value: 25 },
+  { label: "No Filter", value: 50 },
 ];
 
 const CATEGORY_ICON: Record<NearbyPlace["category"], string> = {
@@ -51,21 +51,25 @@ export function NearbyPlacesView({
 }: NearbyPlacesViewProps) {
   const [location, setLocation] = useState<GeoPoint | null>(null);
   const [radiusKm, setRadiusKm] = useState<RadiusOption>(10);
+  const [categoryFilter, setCategoryFilter] = useState<"all" | "bank" | "atm">("all");
   const [places, setPlaces] = useState<NearbyPlace[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   const loadNearby = useCallback(
-    async (targetRadius: RadiusOption) => {
+    async (targetRadius: RadiusOption, overrideCoords?: GeoPoint) => {
       setLoading(true);
       setError(null);
       try {
-        const settings = await settingsService.get().catch(() => null);
-        const loc = await getCurrentLocationWithLabel(
-          settings?.geofence_center_lat ?? 23.412,
-          settings?.geofence_center_lng ?? 85.44,
-        );
+        let loc = overrideCoords;
+        if (!loc) {
+          const settings = await settingsService.get().catch(() => null);
+          loc = await getCurrentLocationWithLabel(
+            settings?.geofence_center_lat ?? 23.412,
+            settings?.geofence_center_lng ?? 85.44,
+          );
+        }
         setLocation(loc);
 
         const found = await fetchNearbyPlacesFromOSM({
@@ -91,10 +95,18 @@ export function NearbyPlacesView({
     loadNearby(radiusKm);
   }, [loadNearby, radiusKm]);
 
+  const visiblePlaces = useMemo(() => {
+    if (amenities.length <= 1 || categoryFilter === "all") return places;
+    return places.filter((p) => p.category === categoryFilter);
+  }, [amenities.length, categoryFilter, places]);
+
   const plottedMarkers = useMemo(() => {
     if (!location) return [];
-    const maxRangeKm = Math.max(radiusKm, places[places.length - 1]?.distanceKm ?? 5);
-    return places.slice(0, 12).map((place) => {
+    const maxRangeKm = Math.max(
+      radiusKm,
+      visiblePlaces[visiblePlaces.length - 1]?.distanceKm ?? 5,
+    );
+    return visiblePlaces.slice(0, 12).map((place) => {
       const dyKm = (place.latitude - location.latitude) * 111;
       const dxKm = (place.longitude - location.longitude) * 102;
       const scale = 95 / Math.max(1, maxRangeKm);
@@ -102,9 +114,9 @@ export function NearbyPlacesView({
       const top = 100 + Math.max(-85, Math.min(85, -dyKm * scale));
       return { place, left, top };
     });
-  }, [location, places, radiusKm]);
+  }, [location, visiblePlaces, radiusKm]);
 
-  const nearestPlace = places[0] ?? null;
+  const nearestPlace = visiblePlaces[0] ?? null;
 
   return (
     <SafeAreaView style={styles.container}>
@@ -186,10 +198,36 @@ export function NearbyPlacesView({
           })}
         </View>
 
+        {amenities.length > 1 && (
+          <View style={styles.filterRow}>
+            {(["all", "bank", "atm"] as const).map((cat) => {
+              const active = categoryFilter === cat;
+              const label =
+                cat === "all" ? "All Services" : cat === "bank" ? "🏦 Banks" : "🏧 ATMs";
+              return (
+                <TouchableOpacity
+                  key={cat}
+                  style={[styles.filterChip, active && styles.filterChipActive]}
+                  onPress={() => setCategoryFilter(cat)}
+                >
+                  <Text
+                    style={[
+                      styles.filterChipText,
+                      active && { color: "#021a0b" },
+                    ]}
+                  >
+                    {label}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+        )}
+
         {/* Interactive Map Radar Visualization */}
         <View style={styles.mapCard}>
           <Text style={styles.mapCardTitle}>
-            Interactive OpenStreetMap Radar ({places.length} found)
+            Interactive OpenStreetMap Radar ({visiblePlaces.length} found)
           </Text>
           <View style={styles.radarBox}>
             <View style={styles.radarRingOuter} />
@@ -236,12 +274,25 @@ export function NearbyPlacesView({
               <Text style={styles.retryBtnText}>Retry Search</Text>
             </TouchableOpacity>
           </View>
-        ) : places.length === 0 ? (
+        ) : visiblePlaces.length === 0 ? (
           <View style={styles.emptyCard}>
             <Text style={styles.emptyText}>{emptyLabel}</Text>
+            <TouchableOpacity
+              style={[styles.retryBtn, { marginTop: 12 }]}
+              onPress={() =>
+                loadNearby(radiusKm, {
+                  latitude: 19.076,
+                  longitude: 72.8777,
+                  label: "Mumbai (Sample City)",
+                  isFallback: true,
+                })
+              }
+            >
+              <Text style={styles.retryBtnText}>Test with Sample City (Mumbai)</Text>
+            </TouchableOpacity>
           </View>
         ) : (
-          places.map((place) => {
+          visiblePlaces.map((place) => {
             const isSelected = place.id === selectedId;
             return (
               <TouchableOpacity
@@ -268,10 +319,13 @@ export function NearbyPlacesView({
                 <TouchableOpacity
                   style={styles.directionsBtn}
                   onPress={() =>
-                    openGoogleMapsDirections(
-                      place.latitude,
-                      place.longitude,
-                      place.name,
+                    openGoogleMapsDirections(place.latitude, place.longitude).catch(
+                      (err) =>
+                        setError(
+                          err instanceof Error
+                            ? err.message
+                            : "Unable to open Google Maps",
+                        ),
                     )
                   }
                 >

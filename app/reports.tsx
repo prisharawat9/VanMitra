@@ -17,11 +17,15 @@ import type { ReportSummary } from "@/services/types";
 export default function ReportsScreen() {
   const [report, setReport] = useState<ReportSummary | null>(null);
   const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   const loadReports = useCallback(async () => {
     try {
+      setError(null);
       const data = await reportsService.getSummary();
       setReport(data);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to load reports");
     } finally {
       setRefreshing(false);
     }
@@ -51,6 +55,7 @@ export default function ReportsScreen() {
         </TouchableOpacity>
 
         <Text style={styles.title}>Intrusion Reports</Text>
+        {error && <Text style={styles.errorText}>⚠️ {error}</Text>}
 
         <View style={styles.summaryRow}>
           <View style={styles.statBox}>
@@ -110,6 +115,7 @@ const styles = StyleSheet.create({
   content: { padding: 20, paddingBottom: 110 },
   back: { color: "#84cc16", fontSize: 16, marginBottom: 14 },
   title: { color: "white", fontSize: 30, fontWeight: "800", marginBottom: 20 },
+  errorText: { color: "#fca5a5", marginBottom: 14, fontWeight: "600" },
   summaryRow: {
     flexDirection: "row",
     flexWrap: "wrap",
