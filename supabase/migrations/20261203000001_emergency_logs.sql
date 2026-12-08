@@ -19,16 +19,19 @@ grant select, insert, update on public.emergency_logs to authenticated, service_
 
 alter table public.emergency_logs enable row level security;
 
+drop policy if exists "Authenticated users can view emergency logs" on public.emergency_logs;
 create policy "Authenticated users can view emergency logs"
   on public.emergency_logs for select
   to authenticated
   using (true);
 
+drop policy if exists "Authenticated users can create emergency logs" on public.emergency_logs;
 create policy "Authenticated users can create emergency logs"
   on public.emergency_logs for insert
   to authenticated
   with check (true);
 
+drop policy if exists "Operators can update emergency logs" on public.emergency_logs;
 create policy "Operators can update emergency logs"
   on public.emergency_logs for update
   to authenticated
