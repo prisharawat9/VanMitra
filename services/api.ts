@@ -693,7 +693,24 @@ export const settingsService = {
         .eq("id", existing.id)
         .select()
         .single();
-      if (error) throw error;
+      if (error) {
+        // If geofence_polygon column migration hasn't been applied yet, retry without it
+        if (
+          patch.geofence_polygon !== undefined &&
+          error.message.toLowerCase().includes("geofence_polygon")
+        ) {
+          const { geofence_polygon: _ignored, ...restPatch } = patch;
+          const retry = await supabase!
+            .from("farm_settings")
+            .update(restPatch)
+            .eq("id", existing.id)
+            .select()
+            .single();
+          if (retry.error) throw retry.error;
+          return retry.data as FarmSettings;
+        }
+        throw error;
+      }
       const updated = data as FarmSettings;
       if (
         patch.geofence_center_lat !== undefined ||

@@ -50,6 +50,7 @@ const styles = StyleSheet.create({
     bottom: 0,
     left: 0,
     right: 0,
+    zIndex: 50,
     backgroundColor: "#0b1a10",
     borderTopWidth: 1,
     borderTopColor: "#1f3a28",

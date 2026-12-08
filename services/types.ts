@@ -80,6 +80,11 @@ export interface Animal {
   last_seen_at: string;
 }
 
+export interface GeoCoordinate {
+  latitude: number;
+  longitude: number;
+}
+
 export interface FarmSettings {
   id: string;
   farm_name: string;
@@ -88,6 +93,7 @@ export interface FarmSettings {
   geofence_center_lng: number;
   geofence_radius_meters: number;
   warning_buffer_meters: number;
+  geofence_polygon?: GeoCoordinate[] | null;
   push_alerts_enabled: boolean;
   sms_alerts_enabled: boolean;
   critical_siren_enabled: boolean;
