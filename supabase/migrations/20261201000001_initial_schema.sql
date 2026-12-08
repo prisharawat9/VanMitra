@@ -266,17 +266,26 @@ as $$
 $$;
 
 -- Profiles policies
+drop policy if exists "Authenticated users can view profiles" on public.profiles;
 create policy "Authenticated users can view profiles"
   on public.profiles for select
   to authenticated
   using (true);
 
+drop policy if exists "Users can insert own profile" on public.profiles;
+create policy "Users can insert own profile"
+  on public.profiles for insert
+  to authenticated
+  with check (auth.uid() = id);
+
+drop policy if exists "Users can update own profile" on public.profiles;
 create policy "Users can update own profile"
   on public.profiles for update
   to authenticated
   using (auth.uid() = id)
   with check (auth.uid() = id);
 
+drop policy if exists "Admins can manage all profiles" on public.profiles;
 create policy "Admins can manage all profiles"
   on public.profiles for all
   to authenticated
@@ -288,11 +297,13 @@ create policy "Admins can manage all profiles"
   );
 
 -- Farm settings policies
+drop policy if exists "Authenticated users can view settings" on public.farm_settings;
 create policy "Authenticated users can view settings"
   on public.farm_settings for select
   to authenticated
   using (true);
 
+drop policy if exists "Operators can update settings" on public.farm_settings;
 create policy "Operators can update settings"
   on public.farm_settings for update
   to authenticated
@@ -300,11 +311,13 @@ create policy "Operators can update settings"
   with check (public.is_farm_operator());
 
 -- Zones policies
+drop policy if exists "Authenticated users can view zones" on public.zones;
 create policy "Authenticated users can view zones"
   on public.zones for select
   to authenticated
   using (true);
 
+drop policy if exists "Operators can update zones" on public.zones;
 create policy "Operators can update zones"
   on public.zones for update
   to authenticated
@@ -312,11 +325,13 @@ create policy "Operators can update zones"
   with check (public.is_farm_operator());
 
 -- Cameras policies
+drop policy if exists "Authenticated users can view cameras" on public.cameras;
 create policy "Authenticated users can view cameras"
   on public.cameras for select
   to authenticated
   using (true);
 
+drop policy if exists "Operators can control cameras" on public.cameras;
 create policy "Operators can control cameras"
   on public.cameras for update
   to authenticated
@@ -324,16 +339,19 @@ create policy "Operators can control cameras"
   with check (public.is_farm_operator());
 
 -- Alerts policies
+drop policy if exists "Authenticated users can view alerts" on public.alerts;
 create policy "Authenticated users can view alerts"
   on public.alerts for select
   to authenticated
   using (true);
 
+drop policy if exists "Operators can insert alerts" on public.alerts;
 create policy "Operators can insert alerts"
   on public.alerts for insert
   to authenticated
   with check (public.is_farm_operator());
 
+drop policy if exists "Operators can update alerts" on public.alerts;
 create policy "Operators can update alerts"
   on public.alerts for update
   to authenticated
@@ -341,17 +359,20 @@ create policy "Operators can update alerts"
   with check (public.is_farm_operator());
 
 -- Animals & telemetry policies
+drop policy if exists "Authenticated users can view animals" on public.animals;
 create policy "Authenticated users can view animals"
   on public.animals for select
   to authenticated
   using (true);
 
+drop policy if exists "Operators can manage animals" on public.animals;
 create policy "Operators can manage animals"
   on public.animals for all
   to authenticated
   using (public.is_farm_operator())
   with check (public.is_farm_operator());
 
+drop policy if exists "Authenticated users can view location logs" on public.animal_location_logs;
 create policy "Authenticated users can view location logs"
   on public.animal_location_logs for select
   to authenticated
