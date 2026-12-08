@@ -218,6 +218,21 @@ export const authService = {
 // DASHBOARD SERVICE
 // ============================================================================
 export const dashboardService = {
+  getDemoSummary(): DashboardSummary {
+    recomputeDemoZones();
+    return {
+      farmerName: demoProfiles[0].full_name,
+      systemOnline: demoSettings.system_online,
+      activeAlertsCount: demoAlerts.filter((a) => a.status === "active").length,
+      warningZonesCount: demoZones.filter(
+        (z) => z.status === "WARNING" || z.status === "RED",
+      ).length,
+      onlineCamerasCount: demoCameras.filter((c) => c.status === "Online").length,
+      zones: [...demoZones],
+      recentDetections: demoAlerts.slice(0, 3),
+    };
+  },
+
   async getSummary(): Promise<DashboardSummary> {
     if (await useLiveSupabase()) {
       const [profile, settingsRes, zonesRes, camerasRes, alertsRes] = await Promise.all([
@@ -247,16 +262,7 @@ export const dashboardService = {
       };
     }
 
-    recomputeDemoZones();
-    return {
-      farmerName: demoProfiles[0].full_name,
-      systemOnline: demoSettings.system_online,
-      activeAlertsCount: demoAlerts.filter((a) => a.status === "active").length,
-      warningZonesCount: demoZones.filter((z) => z.status === "WARNING" || z.status === "RED").length,
-      onlineCamerasCount: demoCameras.filter((c) => c.status === "Online").length,
-      zones: [...demoZones],
-      recentDetections: demoAlerts.slice(0, 3),
-    };
+    return this.getDemoSummary();
   },
 };
 
@@ -264,6 +270,10 @@ export const dashboardService = {
 // ALERTS SERVICE
 // ============================================================================
 export const alertsService = {
+  getDemoList(): AlertItem[] {
+    return [...demoAlerts];
+  },
+
   async list(): Promise<AlertItem[]> {
     if (await useLiveSupabase()) {
       const { data, error } = await supabase!
@@ -378,6 +388,10 @@ export const alertsService = {
 // CAMERAS & PTZ CONTROL SERVICE
 // ============================================================================
 export const camerasService = {
+  getDemoList(): Camera[] {
+    return [...demoCameras];
+  },
+
   async list(): Promise<Camera[]> {
     if (await useLiveSupabase()) {
       const { data, error } = await supabase!
