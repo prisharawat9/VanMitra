@@ -31,7 +31,9 @@ export default function Dashboard() {
       const data = await dashboardService.getSummary();
       setSummary(data);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load dashboard");
+      const msg = err instanceof Error ? err.message : "Failed to connect to database";
+      setError(`${msg} (Showing preview data — run migration + seed SQL in Supabase)`);
+      setSummary(dashboardService.getDemoSummary());
     } finally {
       setRefreshing(false);
     }
